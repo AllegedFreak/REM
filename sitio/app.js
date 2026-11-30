@@ -38,7 +38,8 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
     return m ? `${+m[3]}-${MESES[+m[2] - 1]}-${m[1]}` : s;
   };
-  const periodoTxt = (s) => (/^\d{4}-\d{2}$/.test(s) ? mesTxt(s) : s);
+  // en el sitio se muestran sin "(dic/dic)" ni "(2.º año)" (28-nov-2026, Marcos); los datos y el sello las conservan
+  const periodoTxt = (s) => (/^\d{4}-\d{2}$/.test(s) ? mesTxt(s) : String(s).replace(" (dic/dic)", "").replace(" (2.º año)", ""));
   // reintenta: mientras el sitio se actualiza (dos veces por día) un archivo puede faltar unos segundos
   const leer = async (url, intentos = 4) => {
     for (let i = 1; ; i++) {

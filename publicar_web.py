@@ -115,9 +115,9 @@ def pronosticos():
         for _, x in i.iterrows():
             H = str(x["H"])
             if H.startswith("año"):
-                et, rem = f"Año {x['objetivo']}", ra_anio.get(str(x["objetivo"]), np.nan)
+                et, rem = f"Año {x['objetivo']} (dic/dic)", ra_anio.get(str(x["objetivo"]), np.nan)
             elif H == "24m":
-                et, rem = "Próx. 24 meses", ra_24
+                et, rem = "Próx. 24 meses (2.º año)", ra_24
             else:
                 et, rem = ("Próx. 12 meses" if H == "12m" else x["objetivo"]), ra.get("12m" if H == "12m" else str(x["objetivo"]), np.nan)
             filas.append({"periodo": et, "nuestro": x["pronostico_inflacion"], "rem": rem})
@@ -135,8 +135,9 @@ def pronosticos():
         filas = []
         for _, x in nu.iterrows():
             H = str(x["H"])
-            et = {"año": f"Año {x['objetivo']}", "año1": f"Año {x['objetivo']}", "año2": f"Año {x['objetivo']}",
-                  "12m": "Próx. 12 meses", "24m": "Próx. 24 meses"}.get(H, x["objetivo"])
+            # etiquetas completas: las usan el sello y su control; el sitio las acorta al mostrarlas (app.js, periodoTxt)
+            et = {"año": f"Año {x['objetivo']} (dic/dic)", "año1": f"Año {x['objetivo']} (dic/dic)", "año2": f"Año {x['objetivo']} (dic/dic)",
+                  "12m": "Próx. 12 meses", "24m": "Próx. 24 meses (2.º año)"}.get(H, x["objetivo"])
             orden_n = (1, "") if H == "12m" else (3, "") if H == "24m" else (2, str(x["objetivo"])) if H.startswith("año") else (0, str(x["objetivo"]))
             rem = (rn_anio.get(str(x["objetivo"]), np.nan) if H.startswith("año") else rn_24 if H == "24m"
                    else rn.get("12m" if H == "12m" else str(x["objetivo"]), np.nan))

@@ -13,8 +13,9 @@
 #   I okun : mismo trimestre del año anterior + c + b × crecimiento interanual del EMAE (últimos 3 meses conocidos,
 #            se supone que sigue igual); c y b estimados con lo conocido en cada fecha (cambio interanual de la tasa
 #            contra crecimiento interanual del EMAE). Los trimestres sin dato se encadenan.
-#   I      : = I est (decisión de Marcos, 28-oct-2026: es lo más simple y ni Okun, ni la tendencia de la EPH, ni el SIPA
-#            le ganaron fuera de muestra; ver probar_sipa.py). Para comparar queda "I prom" = promedio de I est e I okun.
+#   I      : PUBLICADO = A (29-nov-2026, Marcos); donde A no se puede estimar, I est. Hasta el 28-nov-2026 era I est
+#            (decisión del 28-oct-2026), pero subestimaba el IV trimestre (2025-26: siempre debajo del REM) porque la
+#            estacionalidad II→IV se achicó. Para comparar queda "I prom" = promedio de I est e I okun.
 #   A      : regresión robusta (Huber) de (REM − I est) sobre (I okun − I est) y el último cambio interanual de la tasa;
 #            una por horizonte, ventana acumulada, mínimo 24 relevamientos. No usa el REM del mismo relevamiento.
 # Errores en puntos porcentuales (pp). El error de muestreo de la EPH es ~±0,5 pp (intervalo al 90%).
@@ -132,6 +133,18 @@ def main():
                           "real": u_all.get(q, np.nan), "I_est": est[q], "I_okun": ok[q], "I": est[q], "I_prom": (est[q] + ok[q]) / 2,
                           "okun_c": c, "okun_b": b, "emae_ia": g_now, "du_ult": du_ult})
     X = pd.DataFrame(filas)
+    X["y"] = X["rem"] - X["I_est"]
+    X["gap"] = X["I_okun"] - X["I_est"]
+    COLS = ["gap", "du_ult"]
+    X["A"] = np.nan
+    for _, q in X.groupby("h"):   # el IV trimestre que el REM llama "año" es un trimestre más: se estima junto con los otros
+        for i, row in q.iterrows():
+            tr = q[q["origen"] < row["origen"]].dropna(subset=COLS + ["y"])
+            if len(tr) >= MIN and row[COLS].notna().all():
+                X.loc[i, "A"] = row["I_est"] + huber(tr[COLS].values, tr["y"].values, row[COLS].values.astype(float))
+    # PUBLICADO = A (29-nov-2026, Marcos: "ok con pasar al A en desocupación"); donde A no se puede estimar, "se queda" (I est).
+    # Misma precisión que I est (p 0,33-0,94) y cae dentro de la franja P25-máx 80-100% en 2025-26 (I est 33-93%).
+    X["I"] = X["A"].where(X["A"].notna(), X["I_est"])
     # IV trimestre del año siguiente (30-oct-2026, Marcos): nuestro IV trimestre anterior + el cambio que espera el REM anterior
     # entre los dos IV trimestres (REM del último relevamiento antes de t; sin él, queda "se queda").
     ra = g[g["tipo"] == "año"].groupby(["origen", "obj"])["mediana"].mean()
@@ -146,19 +159,10 @@ def main():
         cambio = ra.get((o, q), np.nan) - ra.get((o, q - 4), np.nan)
         if pd.notna(base) and pd.notna(cambio):
             X.loc[i, "I"] = base + cambio
-    X["y"] = X["rem"] - X["I_est"]
-    X["gap"] = X["I_okun"] - X["I_est"]
-    COLS = ["gap", "du_ult"]
-    X["A"] = np.nan
-    for _, q in X.groupby("h"):   # el IV trimestre que el REM llama "año" es un trimestre más: se estima junto con los otros
-        for i, row in q.iterrows():
-            tr = q[q["origen"] < row["origen"]].dropna(subset=COLS + ["y"])
-            if len(tr) >= MIN and row[COLS].notna().all():
-                X.loc[i, "A"] = row["I_est"] + huber(tr[COLS].values, tr["y"].values, row[COLS].values.astype(float))
     X.to_csv(C / "replica_desempleo.csv", index=False, encoding="utf-8-sig", float_format="%.3f")
 
     L = [f"=== NUESTRO PRONÓSTICO DE LA DESOCUPACIÓN (EPH, % de la PEA) | {datetime.now():%Y-%m-%d %H:%M} ===",
-         "I = 'se queda' desestacionalizado (I est). Errores en pp, fuera de muestra y en tiempo real. Real = EPH (el INDEC no la revisa). Ruido de muestreo ~±0,5 pp.",
+         "I = PUBLICADO = A (desde el 29-nov-2026; sin A, 'se queda' desestacionalizado). Errores en pp, fuera de muestra y en tiempo real. Real = EPH (el INDEC no la revisa). Ruido de muestreo ~±0,5 pp.",
          "hN = N trimestres después del último publicado (h1 = el primero sin dato); año = IV trim. del año en curso; año+1 = del siguiente.", ""]
     orden = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "año": 5, "año+1": 6, "año+2": 7}
     for per, m_ in (("2020-2024", X["origen"] <= pd.Period("2024-12", "M")), ("2025-26", X["origen"] > pd.Period("2024-12", "M"))):

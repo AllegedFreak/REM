@@ -41,6 +41,7 @@ PASOS = [
     ("Licitaciones del Tesoro (colocaciones de deuda)", "actualizar_licitaciones.py", "informe_licitaciones.txt"),
     ("Pronóstico del resultado primario (IMIG)", "replicar_fiscal.py", "informe_fiscal.txt"),
     ("Estimaciones agrícolas (Ministerio de Agricultura)", "actualizar_estimaciones_agricolas.py", "informe_estimaciones_agricolas.txt"),
+    ("Comercio exterior (INDEC, balanza mensual)", "actualizar_comercio.py", "informe_comercio_indec.txt"),   # 29-nov-2026: datos.gob.ar se atrasa
     ("Pronóstico de exportaciones e importaciones", "replicar_comercio.py", "informe_comercio.txt"),
     ("Emisión al Tesoro (datos para la inflación)", "emision_tesoro.py --solo-datos", "informe_emision_datos.txt"),   # 17-nov-2026: I usa emiT12
     ("Réplica del REM y registro del pronóstico", "replicar_rem.py", "informe_replica_rem.txt"),   # usa todo lo anterior (~1,5 min)

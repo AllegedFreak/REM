@@ -1,8 +1,9 @@
 # replicar_comercio.py
 # Nuestro pronóstico de EXPORTACIONES e IMPORTACIONES (millones de USD) como lo pide el REM (desde dic-2020):
 # meses t a t+6 y años calendario en curso y siguiente.
-# Dato real: intercambio comercial argentino del INDEC (datos.gob.ar 74.3_IET_0_M_16 y 74.3_IIT_0_M_25, en
-# series_historicas). El mes m sale hacia el día 20 de m+1: en el relevamiento de fin de t se conoce hasta t-1.
+# Dato real: intercambio comercial argentino del INDEC, bajado directo de su planilla mensual (datos\comercio_indec.parquet,
+# actualizar_comercio.py, desde el 29-nov-2026); datos.gob.ar (74.3_IET_0_M_16 y 74.3_IIT_0_M_25, en series_historicas)
+# queda de respaldo porque se atrasa. El mes m sale hacia el día 20 de m+1: en el relevamiento de fin de t se conoce hasta t-1.
 # Se usa la versión actual (el INDEC revisa poco).
 # Modelos (cada flujo por separado):
 #   I g3   : mismo mes del año anterior × (1 + crecimiento interanual de los últimos 3 meses conocidos).
@@ -14,6 +15,7 @@
 #            "Oils & Meals" y "Grains"; 18-oct-2026): error contra el real 13,9 → 12,4% (meses de 2023: 25,1 → 17,6%).
 #            Probadas y descartadas: estimaciones oficiales de cosecha (actualizar_estimaciones_agricolas.py), en la
 #            regresión o con un efecto fijado de antemano; energía (Brent); variación de 3 meses.
+#            En IMPORTACIONES (29-nov-2026) A = promedio geométrico de A y del modelo estacional (estacional()).
 #   Año: meses conocidos + pronóstico mensual del resto (año siguiente: los 12 meses).
 # Errores en % (100·|log(pronóstico/real)|).
 # Salidas: datos\replica_comercio.csv, datos\informe_comercio.txt, datos\registro_comercio.csv
@@ -37,6 +39,21 @@ IDS = {"exportaciones": "datosgob_74.3_IET_0_M_16", "importaciones": "datosgob_7
 PRECIOS = {"px_om": "bm_indice_oils_meals", "px_gr": "bm_indice_grains"}     # solo para exportaciones
 MIN = 24
 ANUAL_COMO_REM = {"importaciones"}   # año siguiente con A_anual (30-oct-2026); exportaciones: exportaciones_v2()
+COMBINA_ESTACIONAL = {"importaciones"}   # meses = mitad A, mitad modelo estacional (29-nov-2026)
+
+
+def estacional(s, ult, m, K=5, W=3):
+    """Nivel de los últimos W meses conocidos (hasta ult) × promedio, en los K años anteriores, de la razón entre el mes m
+    y esos mismos W meses. Mínimo 3 años con dato."""
+    nivel = s.loc[ult - W + 1:ult]
+    if len(nivel) < W:
+        return np.nan
+    rs = []
+    for k in range(1, K + 1):
+        b, t = s.loc[ult - W + 1 - 12 * k:ult - 12 * k], s.get(m - 12 * k)
+        if len(b) == W and pd.notna(t):
+            rs.append(t / b.mean())
+    return float(nivel.mean() * np.mean(rs)) if len(rs) >= 3 else np.nan
 
 
 CORRIDA = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")   # UNA sola hora por corrida (28-oct-2026: con la hora fila por fila,
@@ -158,6 +175,14 @@ def main():
     h = pd.read_parquet(C / "series_historicas.parquet", filters=[("id", "in", list(IDS.values()) + list(PRECIOS.values()))])
     h["mes"] = pd.PeriodIndex(pd.to_datetime(h["fecha"]), freq="M")
     S = {k: h[h["id"] == v].set_index("mes")["valor"].sort_index() for k, v in IDS.items()}
+    # INDEC directo (actualizar_comercio.py, 29-nov-2026): manda sobre datos.gob.ar donde hay dato (llega antes y trae
+    # las correcciones del INDEC); datos.gob.ar queda de respaldo si el archivo no está.
+    if (C / "comercio_indec.parquet").exists():
+        ci = pd.read_parquet(C / "comercio_indec.parquet")
+        ci["mes"] = pd.PeriodIndex(ci["mes"], freq="M")
+        for k in IDS:
+            x = ci.set_index("mes")[k].dropna()
+            S[k] = x.combine_first(S[k]).sort_index()
     PX = {}
     for k, v in PRECIOS.items():
         x = h[h["id"] == v].set_index("mes")["valor"].sort_index()
@@ -228,6 +253,17 @@ def main():
                 tr = q[(q["origen"] < row["origen"])].dropna(subset=COLS + ["y"])
                 if len(tr) >= MIN and row[COLS].notna().all():
                     X.loc[i, "A"] = row["base"] * np.exp(huber(tr[COLS].values, tr["y"].values, row[COLS].values.astype(float)))
+        if var in COMBINA_ESTACIONAL:
+            # IMPORTACIONES (29-nov-2026, Marcos: "podemos mejorar importaciones?"): A = promedio geométrico mitad y mitad de A y
+            # del modelo ESTACIONAL (nivel de los últimos 3 meses conocidos × razón promedio de 5 años entre el mes pedido y esos
+            # 3 meses). A parte del mismo mes del año anterior y arrastra un mes raro (nov-25 a feb-26 cayeron 22% contra oct);
+            # el estacional parte del nivel reciente. Backtest 2021-26 (meses 0-6): error 8,8-15,5% → 7,1-14,7% (p 0,00-0,02
+            # a 0-3 meses), dentro de P25-máx 49-61% → 69-78%. Los años salen del camino encadenado (ya combinado).
+            X["A_solo"] = X["A"]
+            X.loc[mm, "estacional"] = [estacional(s, o - 1 if (o - 1) in s.index else s.index.max(), pd.Period(m_, "M"))
+                                       for o, m_ in zip(X.loc[mm, "origen"], X.loc[mm, "objetivo"])]
+            ok = mm & X["A"].notna() & X["estacional"].notna()
+            X.loc[ok, "A"] = np.sqrt(X.loc[ok, "A"] * X.loc[ok, "estacional"])
         # A encadenado: meses conocidos y, desde ult+1, A(m) = A(m-12) × exp(ŷ_h), con ŷ_h la relación estimada por A para
         # el horizonte h (h<0 usa la de h0 y h>6 la de h6). Para h0..h6 coincide con A mensual. Sirve para los años.
         X["yhat"] = np.log(X["A"] / X["base"])
