@@ -28,10 +28,13 @@ DESTINO = Path("E:/combustibles")
 BASE = DESTINO / "precios.parquet"
 MARCA_COMPLETO = DESTINO / "ultimo_completo.txt"
 DIAS_ENTRE_COMPLETOS = 30
-URL_HISTORICO = ("http://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17/resource/"
-                 "f8dda0d5-2a9f-4d34-b79b-4e63de3995df/download/precios-historicos.csv")
-URL_VIGENTES = ("http://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17/resource/"
-                "80ac25de-a44a-4445-9215-090cf55cfda5/download/precios-en-surtidor-resolucin-3142016.csv")
+# 4-dic-2026: la Secretaría de Energía movió el dataset a otro identificador (el viejo, 1c181390-..., da 404 desde el
+# 27-nov-2026). Mismo contenido y formato. Si vuelve a pasar: buscar "surtidor" en
+# https://datos.energia.gob.ar/api/3/action/package_search?q=surtidor
+URL_HISTORICO = ("https://datos.energia.gob.ar/dataset/ae44cdea-0226-4a9d-8821-b32e719de6af/resource/"
+                 "d73d28c3-e8aa-45d6-a98c-ad38df501827/download/precios_historicos_290.csv")
+URL_VIGENTES = ("https://datos.energia.gob.ar/dataset/ae44cdea-0226-4a9d-8821-b32e719de6af/resource/"
+                "3805dd67-4b26-456f-8d9f-261ccd37bb4a/download/precios_en_surtidor_resolucion_3142016_237.csv")
 
 
 def bajar(url, ruta):

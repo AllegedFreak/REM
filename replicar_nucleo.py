@@ -106,6 +106,13 @@ def main():
             L.append(f"   m{h:<3}" + "".join(f"{e(m):14.2f}" for m in mods) + f"{e('rem'):13.2f}{len(z):5d}{p:12.2f}")
         L.append("")
     H = X[X["origen"] == t_hoy].sort_values("h")
+    alertas = []
+    # 4-dic-2026: a principios de mes todavía no está la núcleo de t-1 (el IPC sale hacia el día 11-15) y el script se cortaba
+    # con un error. Ahora avisa, no registra nada y deja el último pronóstico registrado.
+    if len(H) and (ind.get(t_hoy - 1) is None or pd.isna(ind.get(t_hoy - 1))):
+        alertas.append(f"ALERTA N01: falta la núcleo de {t_hoy - 1} (el INDEC publica el IPC hacia mediados de mes). "
+                       f"No se registra pronóstico nuevo: queda el último registrado. Qué hacer: esperar el IPC.")
+        H = H.iloc[0:0]
     if len(H):
         # núcleo del año en curso: índice publicado hasta t-1 x pronósticos hasta diciembre
         anio = {}
@@ -168,10 +175,12 @@ def main():
                  + " | ".join(f"{H_} {(f_ - 1) * 100:.1f}% (REM ant. {ra_:.1f}%)" for H_, _, f_, ra_ in nuevos))
         p = C / "registro_nucleo.csv"
         pd.DataFrame(reg).to_csv(p, mode="a", header=not p.exists(), index=False, encoding="utf-8-sig", float_format="%.4f")
-    L += ["", "ALERTAS: ninguna. Todo en orden."]
+    L += [""] + (alertas + [f"ALERTAS: {len(alertas)} (falta un dato; ver arriba)"] if alertas else ["ALERTAS: ninguna. Todo en orden."])
     texto = "\n".join(L)
     print(texto)
     (C / "informe_nucleo.txt").write_text(texto, encoding="utf-8")
+    if alertas:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
