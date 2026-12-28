@@ -284,17 +284,20 @@ def main():
     # por año: error del primer y último relevamiento del año en curso
     L.append("Año en curso, error contra el real (% PIB) según el mes del relevamiento (promedio de los años con dato):")
     z = X[(X["pos"] == 0)].dropna(subset=["real_pib"])
-    z["mes"] = [o.month for o in z["origen"]]
-    t_ = z.groupby("mes").apply(lambda q: pd.Series({"I": (q.I_pib - q.real_pib).abs().mean(), "REM": (q.rem_pib - q.real_pib).abs().mean(),
-                                                    "n": len(q)}))
-    L.append("   mes " + " ".join(f"{m:>6}" for m in t_.index))
-    L.append("   I   " + " ".join(f"{v:6.2f}" for v in t_["I"]))
-    L.append("   REM " + " ".join(f"{v:6.2f}" for v in t_["REM"]))
-    L.append("")
-    L.append("Error por año (año en curso, promedio de los relevamientos del año, % PIB; + = pronóstico mayor al real):")
-    for a, q in z.groupby("anio"):
-        L.append(f"   {a}: real {q.real_pib.iloc[0]:+.2f}% | I {(q.I_pib - q.real_pib).mean():+.2f} | REM {(q.rem_pib - q.real_pib).mean():+.2f}")
-    L.append("")
+    if not len(z):
+        L += ["   (sin PIB nominal: no se puede expresar el error en % del PIB)", ""]
+    else:
+        z["mes"] = [o.month for o in z["origen"]]
+        t_ = z.groupby("mes").apply(lambda q: pd.Series({"I": (q.I_pib - q.real_pib).abs().mean(), "REM": (q.rem_pib - q.real_pib).abs().mean(),
+                                                        "n": len(q)}))
+        L.append("   mes " + " ".join(f"{m:>6}" for m in t_.index))
+        L.append("   I   " + " ".join(f"{v:6.2f}" for v in t_["I"]))
+        L.append("   REM " + " ".join(f"{v:6.2f}" for v in t_["REM"]))
+        L.append("")
+        L.append("Error por año (año en curso, promedio de los relevamientos del año, % PIB; + = pronóstico mayor al real):")
+        for a, q in z.groupby("anio"):
+            L.append(f"   {a}: real {q.real_pib.iloc[0]:+.2f}% | I {(q.I_pib - q.real_pib).mean():+.2f} | REM {(q.rem_pib - q.real_pib).mean():+.2f}")
+        L.append("")
     # hoy
     t = pd.Period(pd.Timestamp.today(), "M")
     ult = M.index.max()

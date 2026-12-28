@@ -137,8 +137,19 @@ def exportaciones_v2(X, s, COLS, t_hoy):
         b = prev.mean()
         corr.append(0.0 if ((np.sign(u3) != np.sign(b)) & (u3.abs() > 0.02)).any() else -b)
     M["corr"] = corr
-    M["A_v2"] = np.where((M["h"] <= 3) & M["rem_ant"].notna() & M["corr"].notna(), M["rem_ant"] * np.exp(M["corr"]),
+    # 27-dic-2026 (Marcos, "dale"): el REM corregido se usa hasta m5 (antes hasta m3) y m6 = m5 × razón típica del mes
+    # contra el anterior (5 años, solo datos ya publicados). Motivo: el cambio de método en m4 hacía un escalón (abr-27
+    # 8.653 tras mar-27 9.979; abril nunca cae contra marzo). Prueba: m4 2021-24 12,9 → 8,8% (p 0,01), 2025-26 10,5 → 9,8;
+    # m5 11,1 → 10,1 y 10,6 = 10,6; m6 11,9 → 11,0 y 11,2 → 12,4 (n.s.; se usa por coherencia del camino).
+    M["A_v2"] = np.where((M["h"] <= 5) & M["rem_ant"].notna() & M["corr"].notna(), M["rem_ant"] * np.exp(M["corr"]),
                          M["A_stl"].fillna(M["A"]))
+    m5 = M[(M["h"] == 5) & M["rem_ant"].notna() & M["corr"].notna()].set_index("origen")["A_v2"]   # m5 con REM corregido
+    for i, r in M[M["h"] == 6].iterrows():
+        o, b = r["origen"], r["obj_m"]
+        rz = [s[b - 12 * k] / s[b - 1 - 12 * k] for k in range(1, 6)
+              if (b - 12 * k) <= o - 1 and (b - 12 * k) in s.index and (b - 1 - 12 * k) in s.index]
+        if rz and o in m5.index:
+            M.loc[i, "A_v2"] = m5[o] * float(np.exp(np.mean(np.log(rz))))
     X.loc[M.index, "A"] = M["A_v2"]
     X.loc[M.index, "corr_rem"] = M["corr"]
     # años

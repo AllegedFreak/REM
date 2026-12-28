@@ -1,6 +1,7 @@
 # replicar_nucleo.py (29-oct-2026; en actualizar_todo.py, después de replicar_rem.py)
 # Nuestro pronóstico de la INFLACIÓN NÚCLEO como la pide el REM (var. % mensual, meses t a t+6) y la núcleo del año en curso.
-# Decisión de Marcos (29-oct-2026): pronóstico publicado = PROMEDIO de dos modelos:
+# DESDE EL 27-DIC-2026: pronóstico publicado = PROMEDIO de TRES: A sin est., REM corr. y REM anterior sin corregir (ver main()).
+# Decisión de Marcos (29-oct-2026, reemplazada): pronóstico publicado = PROMEDIO de dos modelos:
 #   A sin est. : regresión robusta (Huber) del REM núcleo sobre nuc1, nuc_2, nuc_3 (núcleo de t-1..t-3), dev0, dev1
 #                (dólar) y ei_med_m (mediana de las expectativas de los hogares, UTDT, mensualizada); una por horizonte,
 #                ventana acumulada, mínimo 24 relevamientos. Sin la estacionalidad (p12n): no aportaba (probar_nucleo.py).
@@ -87,13 +88,23 @@ def main():
             pasado = q[(q["obj"] <= o - 1)].dropna(subset=["error_rem"])     # errores ya conocidos al relevar
             if len(pasado) >= 8 and not np.isnan(row["rem_ant"]):
                 X.loc[k, "REM_corr"] = row["rem_ant"] * np.exp(pasado["error_rem"].mean())
-    # promedio de los dos; donde el REM anterior no llega (m6: el REM del mes anterior no pregunta ese mes), A solo
-    X["N"] = X[["A", "REM_corr"]].mean(axis=1, skipna=False).fillna(X["A"].where(X["rem_ant"].isna()))
+    # DESDE EL 27-DIC-2026 (Marcos, "ok", opción 2): promedio de TRES = A, REM corregido y REM anterior SIN corregir.
+    # Motivo: en 2025-26 la núcleo bajó más de lo esperado y A (hogares UTDT clavados en 30%) y la corrección del sesgo
+    # empujaban el camino para arriba (dic-26 1,90 → may-27 2,03). Prueba 2025-26: error m0-m5 0,50-0,56 → 0,48-0,54
+    # (p 0,26-1,00, nunca peor); últimos 8 meses 0,21-0,61 → 0,21-0,47. Antes: promedio de A y REM corregido.
+    # Donde el REM anterior no llega (m6: el REM del mes anterior no pregunta ese mes), A solo.
+    X["N"] = X[["A", "REM_corr", "rem_ant"]].mean(axis=1, skipna=False).fillna(X["A"].where(X["rem_ant"].isna()))
+    # 27-dic-2026 (Marcos, "ok"): donde no hay REM anterior (m6), N = promedio de A y el N del mes anterior del mismo
+    # relevamiento, para que A solo no haga un salto al final del camino (jun-27: 2,07 con mayo en 1,88).
+    previo = X.set_index(["origen", "h"])["N"]
+    sin_rem = X["rem_ant"].isna() & X["A"].notna()
+    ant = pd.Series([previo.get((o, h - 1), np.nan) for o, h in zip(X["origen"], X["h"])], index=X.index)
+    X.loc[sin_rem & ant.notna(), "N"] = (X["A"] + ant)[sin_rem & ant.notna()] / 2
     X.drop(columns=[c for c in X.columns if c.startswith("percentil_")]).to_csv(
         C / "replica_nucleo.csv", index=False, encoding="utf-8-sig", float_format="%.4f")
     mods = ["persistencia", "A", "REM_corr", "N"]
     L = [f"=== NUESTRO PRONÓSTICO DE LA INFLACIÓN NÚCLEO | {datetime.now():%Y-%m-%d %H:%M} ===",
-         "N = promedio de A sin est. y REM anterior + sesgo (decisión 29-oct-2026). Errores contra la núcleo real (pp), tiempo real.", ""]
+         "N = promedio de A sin est., REM anterior + sesgo y REM anterior sin corregir (decisión 27-dic-2026). Errores contra la núcleo real (pp), tiempo real.", ""]
     for per, m_ in (("2019-2024", X["origen"] <= CORTE), ("2025-26 (régimen actual)", X["origen"] > CORTE)):
         Z = X[m_].dropna(subset=mods + ["rem", "real"])
         L += [f"== {per}", f"   {'':4}" + "".join(f"{m:>14}" for m in mods) + f"{'REM del mes':>13}{'n':>5}{'p N vs REM':>12}"]

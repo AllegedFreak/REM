@@ -182,7 +182,19 @@ def main():
             f_h = fut.get(h, np.nan)
         else:
             obj = pd.Period(f"{o.year + (h - DIC0)}-12", "M")
-            if obj <= o:
+            if obj == o:
+                # 27-dic-2026 (Marcos, "dale"): en diciembre "Fin del año en curso" es el MES EN CURSO y quedaba vacío
+                # (faltante del control del sello). Promedio del A3500 del mes hasta hoy + días hábiles que faltan al último dato.
+                _x = tc[pd.to_datetime(pd.Series(tc.index)).dt.to_period("M").values == o].dropna()
+                if len(_x):
+                    _u = pd.Timestamp(pd.to_datetime(_x.index[-1]))
+                    _faltan = len(pd.bdate_range(_u + pd.Timedelta(days=1), o.end_time.normalize()))
+                    v = (_x.sum() + _faltan * _x.iloc[-1]) / (len(_x) + _faltan)
+                    filas_h.append({"fecha_corrida": CORRIDA, "relevamiento": str(o), "h": h, "objetivo": str(obj), "futuro": v,
+                                    "A_dolar": v, "I_dolar": v,
+                                    "rem_anterior": G[(G["origen"] == o - 1) & (G["h"] == h)]["rem"].mean()})
+                continue
+            if obj < o:
                 continue
             f_h = fut.get((obj - o).n, np.nan)
         if h < 12:
@@ -195,7 +207,9 @@ def main():
     H = pd.DataFrame(filas_h)
     # un solo pronóstico por mes (30-oct-2026, Marcos): si diciembre ya está como mes (h 1-6), "Fin de año" usa ese valor
     for i, x in H[H["h"] >= DIC0].iterrows():
-        m = H[(H["h"] < 12) & (H["objetivo"] == x["objetivo"])]
+        # 27-dic-2026 (Marcos, "dale"): también h12; en diciembre "Próx. 12 meses" y "Fin del año siguiente" son el mismo
+        # mes y daban 2.138 y 2.064. Manda h12 (entrenado justo a 12 meses; el de año+1 mezcla 12 a 23 meses).
+        m = H[(H["h"] <= 12) & (H["objetivo"] == x["objetivo"])]
         if len(m):
             H.loc[i, ["A_dolar", "I_dolar"]] = m[["A_dolar", "I_dolar"]].iloc[0].values
     reg = C / "registro_tc.csv"

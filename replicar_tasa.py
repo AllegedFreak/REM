@@ -308,9 +308,21 @@ def main():
     cam = cam[cam["relevamiento"] == str(t)].set_index("mes")["inflacion_mensual"] if len(cam) else pd.Series(dtype=float)
     rg = pd.read_csv(C / "registro_general.csv", encoding="utf-8-sig") if (C / "registro_general.csv").exists() else pd.DataFrame()
     tem_now = r_now * 30 / 365 / 100
-    r_real = (1 + tem_now) / (1 + cam.get(str(t + 1), np.nan) / 100) - 1          # tasa real esperada hoy (mensual)
-    L.append(f"   Fisher: TAMAR de hoy {r_now:.2f}% TNA ({tem_now * 100:.2f}% TEM), inflación esperada {t + 1} "
-             f"{cam.get(str(t + 1), np.nan):.2f}% -> tasa real esperada {r_real * 100:+.2f}% mensual")
+    # 27-dic-2026 (Marcos, "dale"): tasa real esperada = TAMAR de hoy contra el PROMEDIO de nuestra inflación de los próximos
+    # 3 meses (antes: solo el mes siguiente). En diciembre el mes siguiente es enero, con el salto de los estacionales
+    # (2,31%), y la tasa real daba −0,28% mensual: 12m 20,2 y dic-27 18,7, debajo del P25 del REM. Con 3 meses ~0%.
+    pi3 = (np.prod([1 + cam.get(str(t + k), np.nan) / 100 for k in (1, 2, 3)]) ** (1 / 3) - 1) * 100
+    r_real = (1 + tem_now) / (1 + pi3 / 100) - 1          # tasa real esperada hoy (mensual)
+    L.append(f"   Fisher: TAMAR de hoy {r_now:.2f}% TNA ({tem_now * 100:.2f}% TEM), inflación esperada {t + 1} a {t + 3} "
+             f"{pi3:.2f}% mensual promedio -> tasa real esperada {r_real * 100:+.2f}% mensual")
+    # 27-dic-2026 (Marcos, "dale"): en diciembre, "fin del año en curso" es el MES EN CURSO, que no está entre los meses
+    # pronosticados (empiezan en t+1) y quedaba vacío. Se usa el promedio del mes hasta hoy completando los días hábiles
+    # que faltan con la última tasa.
+    if t.month == 12 and str(t) not in a_mes:
+        _x = s[s.index.to_period("M") == t].dropna()
+        _faltan = len(pd.bdate_range(_x.index[-1] + pd.Timedelta(days=1), t.end_time.normalize())) if len(_x) else 0
+        if len(_x):
+            a_mes[str(t)] = (_x.sum() + _faltan * r_now) / (len(_x) + _faltan)
     for gr, hcod, m in (("12m", 12, t + 12), ("dic0", 100, pd.Period(f"{t.year}-12", "M")), ("dic1", 101, pd.Period(f"{t.year + 1}-12", "M"))):
         q = Z[Z["grupo"] == gr].dropna(subset=cols + ["dif_rem"])
         hh = min(max((m - t).n, 1), 12)
