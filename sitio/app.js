@@ -594,7 +594,12 @@
           el("p", { class: "hash" }, "SHA-256 del PDF: ", el("code", { text: x.sha256_pdf })),
           el("p", { class: "fuente-prod" }, `Bitcoin: ${x.bitcoin === "sí" ? "anclado" : "pendiente (se completa unas horas después)"} · `,
             x.wayback_pdf ? el("a", { href: x.wayback_pdf, rel: "noopener", text: "Archivo de Internet" }) : "Archivo de Internet: pendiente"),
-          el("p", { class: "tweets" }, tw(x.post_url, "Publicación en LinkedIn"), " · ", tw(x.post_rem_url, "Comparación con el REM"), " · ", tw(x.post_real_url, "Comparación con el dato real")))));
+          // 31-dic-2026 (Marcos): solo los enlaces que existen; sin "pendiente"
+          (() => {
+            const ps = [[x.post_url, "Publicación en LinkedIn"], [x.post_rem_url, "Comparación con el REM"], [x.post_real_url, "Comparación con el dato real"]]
+              .filter(([u]) => u).map(([u, t]) => tw(u, t));
+            return ps.length ? el("p", { class: "tweets" }, ...ps.flatMap((n, i) => (i ? [" · ", n] : [n]))) : null;
+          })())));
     }
   }
 
