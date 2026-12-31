@@ -354,11 +354,58 @@ def main():
             pr = C / f"registro_fiscal_{datetime.now():%Y%m%d}.csv"
             L.append(f"AVISO F03: cambiaron las columnas del registro; esta corrida se guarda en {pr.name}")
     nuevo.to_csv(pr, mode="a", header=not pr.exists(), index=False, encoding="utf-8-sig", float_format="%.1f")
-    avisos = [x for x in L if x.startswith("AVISO")]
+    dato = dato_anual_nuevo(M)
+    L += [""] + dato if dato else []
+    avisos = [x for x in L if x.startswith(("AVISO", "DATO NUEVO"))]
     L.append("ALERTAS: " + ("; ".join(avisos) if avisos else "ninguna. Todo en orden."))
     texto = "\n".join(L)
     print(texto)
     (C / "informe_fiscal.txt").write_text(texto, encoding="utf-8")
+    if dato:
+        sys.exit(1)       # "CON ALERTAS" en el resumen diario: es el recordatorio
+
+
+def dato_anual_nuevo(M):
+    """RECORDATORIO (31-dic-2026, Marcos: "armate un recordatorio para saber cómo nos fue vs el REM apenas salga el dato").
+    Mientras el último mes del IMIG sea diciembre (hasta que salga enero, ~1 mes), compara el resultado primario real del
+    año con nuestro pronóstico de diciembre (el sellado; si no hay sello, el último registrado) y con la mediana del REM de
+    diciembre (si no está, la del último REM anterior). Sale con código 1 para que el resumen diario lo muestre."""
+    ult = M.index.max()
+    if ult.month != 12:
+        return []
+    y, rel = ult.year, f"{ult.year}-12"
+    real = M.loc[M.index.year == y, "rp"].sum() / 1000
+    nuestro, origen = np.nan, ""
+    try:
+        reg = pd.read_csv(C / "sellos" / "registro_sellos.csv", encoding="utf-8-sig", dtype=str).fillna("")
+        s = reg[reg["relevamiento"] == rel]
+        if len(s):
+            d = pd.read_csv(C / "sellos" / rel / s.iloc[-1]["csv"], encoding="utf-8-sig", dtype={"periodo": str})
+            x = d[(d["variable"] == "Resultado primario (SPN)") & (d["periodo"].str[:4] == str(y))]
+            if len(x):
+                nuestro, origen = float(x["datos_con_metodo"].iloc[0]), f"sellado n.º {s.iloc[-1]['n']}"
+    except Exception:
+        pass
+    if np.isnan(nuestro):
+        rf = pd.read_csv(C / "registro_fiscal.csv", encoding="utf-8-sig")
+        rf = rf[(rf["relevamiento"] == rel) & (rf["anio"] == y)]
+        if len(rf):
+            nuestro, origen = float(rf["I"].iloc[-1]), "último registrado, sin sello"
+    r = pd.read_parquet(C / "rem_normalizada.parquet")
+    r = r[(r["variable_std"] == "resultado_primario") & (r["tipo_periodo"] == "anio")
+          & (pd.to_numeric(r["periodo_original"], errors="coerce") == y)].copy()
+    r["rel"] = pd.to_datetime(r["mes_relevamiento"]).dt.to_period("M")
+    r = r[r["rel"] <= pd.Period(rel, "M")].sort_values("rel")
+    if not len(r):
+        return []
+    x = r.iloc[-1]
+    rem, p25, pmax, rel_rem = x["mediana"], x["percentil_25"], x["maximo"], str(x["rel"])
+    gana = ("sin pronóstico nuestro para comparar" if np.isnan(nuestro)
+            else "NOSOTROS" if abs(nuestro - real) < abs(rem - real) else "EL REM")
+    return [f"DATO NUEVO F04: salió el resultado primario de {y} (IMIG hasta {ult}): {real:,.0f} miles de millones de $",
+            f"   Nuestro pronóstico ({rel}, {origen}): {nuestro:,.0f} | error {nuestro - real:+,.0f} ({(nuestro / real - 1) * 100:+.1f}%)",
+            f"   REM {rel_rem} (mediana): {rem:,.0f} | error {rem - real:+,.0f} ({(rem / real - 1) * 100:+.1f}%) | P25-máx {p25:,.0f}-{pmax:,.0f}",
+            f"   Más cerca del dato: {gana}. Qué hacer: revisarlo con Claude (y, si corresponde, publicar la comparación)."]
 
 
 if __name__ == "__main__":

@@ -278,8 +278,19 @@ def main():
                 corr = (sum(np.log(cam[mm]) for mm in z) - sum(lin[mm] for mm in z)) / len(z)
                 for mm in z:
                     cam[mm] = np.exp(lin[mm] + corr)
+        # DICIEMBRE (31-dic-2026, Marcos: "aplica la opción uno"): "próx. 12 meses" y "año siguiente" son el mismo período
+        # (dic/dic). El año siguiente = el 12m publicado: los meses sin pronóstico propio de ese año se corren en paralelo
+        # (en log) para cerrar en el 12m. Así la TAMAR 12m y la de dic del año siguiente (Fisher) también coinciden.
+        if t_hoy.month == 12 and not np.isnan(i12_pub):
+            z = [mm for mm in pd.period_range(f"{t_hoy.year + 1}-01", f"{t_hoy.year + 1}-12", freq="M") if mm not in propios]
+            if z:
+                corr = (np.log1p(i12_pub / 100) - np.log(f_anio(t_hoy.year + 1))) / len(z)
+                for mm in z:
+                    cam[mm] = cam[mm] * np.exp(corr)
+                L.append(f"   Diciembre: año {t_hoy.year + 1} = 12 meses ({i12_pub:.1f}%); {len(z)} meses del camino corridos "
+                         f"{(np.exp(corr) - 1) * 100:+.2f} pp mensuales")
         anio = (f_anio(t_hoy.year) - 1) * 100
-        p24 = (np.prod([cam[t_hoy + j] for j in range(13, 25)]) - 1) * 100
+        p24 =(np.prod([cam[t_hoy + j] for j in range(13, 25)]) - 1) * 100
         largos = [("12m", "12m", i12_pub),("año0", str(t_hoy.year), anio), ("año1", str(t_hoy.year + 1), (f_anio(t_hoy.year + 1) - 1) * 100),
                   ("año2", str(t_hoy.year + 2), (f_anio(t_hoy.year + 2) - 1) * 100), ("24m", "24m", p24)]
         L.append("   General, plazos largos: " + " | ".join(f"{a} {v:.1f}%" for a, _, v in largos) + f" (clase de referencia, {n_casos} casos)")

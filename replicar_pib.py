@@ -83,7 +83,45 @@ def camino_anual(V, R, t, g_lp):
     return out
 
 
-def pib_anual(V, R, r, real_q, t_hoy, desest):
+def anio_en_curso_emae(V, R, t, g_lp, desest, original):
+    """31-dic-2026 (Marcos: "hagamos la propuesta"): PIB del año en curso con el EMAE ORIGINAL de los meses ya publicados
+    y los meses que faltan proyectados: mismo mes del año anterior × (nivel desestacionalizado esperado / el de ese mes un
+    año antes). Nivel esperado = promedio del EMAE s.e. del último trimestre completo × el camino del PIB s.e. (I-PIB).
+    Antes, el año salía solo de promediar trimestres s.e. (dic-2026: 0,32% contra ~0,4% con los 10 meses conocidos)."""
+    y = t.year
+    o = original.dropna()
+    o = o[o.index <= t - 1]
+    conocidos = o[o.index.year == y]
+    previo = original[original.index.year == y - 1].dropna()
+    if len(conocidos) == 0 or len(previo) < 12:
+        return np.nan
+    d = desest.dropna()
+    d = d[d.index <= conocidos.index.max()]
+    qd = d.groupby(d.index.asfreq("Q")).agg(["mean", "size"])
+    qd = qd[qd["size"] == 3]["mean"]
+    if qd.empty:
+        return np.nan
+    q0 = qd.index.max()
+    vers = V[V["version"] <= t]
+    uv = vers[vers["version"] == vers["version"].max()].set_index("Q")["pib"].dropna()
+    prox = R[R["origen"] == t].set_index("Q")["I_pib"].dropna()
+    nivel, q, ult = {q0: 1.0}, q0, 1.0
+    if q0 < uv.index.max():           # el PIB publicado llega más lejos que el EMAE completo: usar su variación
+        for qq_ in pd.period_range(q0 + 1, uv.index.max(), freq="Q"):
+            nivel[qq_] = uv[qq_] / uv[q0]
+        q, ult = uv.index.max(), nivel[uv.index.max()]
+    while q < pd.Period(f"{y}Q4", "Q"):
+        q += 1
+        ult *= 1 + prox.get(q, g_lp) / 100
+        nivel[q] = ult
+    total = conocidos.sum()
+    for m in pd.period_range(conocidos.index.max() + 1, pd.Period(f"{y}-12", "M"), freq="M"):
+        esperado = qd[q0] * nivel[m.asfreq("Q")]
+        total += previo[m - 12] * esperado / d.get(m - 12, np.nan)
+    return (total / previo.sum() - 1) * 100
+
+
+def pib_anual(V, R, r, real_q, t_hoy, desest, original=None):
     """PIB anual (var. % del promedio anual, desestacionalizado) armado desde los trimestres; contra el REM y el primer dato."""
     an = r[(r["variable_std"] == "pib") & (r["tipo_periodo"] == "anio")].copy()
     an["origen"] = pd.to_datetime(an["mes_relevamiento"]).dt.to_period("M")
@@ -162,12 +200,58 @@ def pib_anual(V, R, r, real_q, t_hoy, desest):
         L.append(f"   {y:<6}{ra:13.2f}{c0[y]:8.2f}{c20.get(y, np.nan):8.2f}{ct.get(y, np.nan):8.2f}")
     # nuestro PIB anual = I tend (decisión de Marcos, 30-oct-2026: coherente con el camino trimestral; la prueba no distingue
     # entre las tres variantes). Va al sitio solo como respuesta al REM; todavía NO se sella.
-    reg = [{"fecha_corrida": CORRIDA, "relevamiento": str(t_hoy), "anio": y, "I": ct[y],
-            "rem_anterior": an[(an["origen"] == an["origen"].max()) & (an["anio"] == y)]["rem"].mean()} for y in sorted(ct)]
+    # DESDE EL 31-DIC-2026 (Marcos: "hagamos la propuesta"):
+    #   año en curso = EMAE original de los meses publicados + los que faltan proyectados (anio_en_curso_emae);
+    #   años siguientes = promedio de I tend y el REM anterior (prueba 2016-24: año siguiente 4,69 → 4,40, año +2 5,18 →
+    #   5,27, n.s.; incorpora lo que las consultoras ven y el modelo no: Vaca Muerta, obras, ciclo electoral). Sin REM
+    #   anterior, I tend.
+    pub = dict(ct)
+    if original is not None and t_hoy.year in pub:
+        v0 = anio_en_curso_emae(V, R, t_hoy, gt, desest, original)
+        if not np.isnan(v0):
+            pub[t_hoy.year] = v0
+    ra_y = {y: an[(an["origen"] == an["origen"].max()) & (an["anio"] == y)]["rem"].mean() for y in sorted(ct)}
+    for y in pub:
+        if y > t_hoy.year and not np.isnan(ra_y.get(y, np.nan)):
+            pub[y] = (ct[y] + ra_y[y]) / 2
+    L.append("   PUBLICADO (desde 31-dic-2026): " + " | ".join(f"{y} {pub[y]:.2f}" for y in sorted(pub)) +
+             "  (año en curso con EMAE original; siguientes = promedio de I tend y REM anterior)")
+    reg = [{"fecha_corrida": CORRIDA, "relevamiento": str(t_hoy), "anio": y, "I": pub[y], "rem_anterior": ra_y[y]} for y in sorted(pub)]
     if reg:
         p = C / "registro_pib_anual.csv"
         pd.DataFrame(reg).to_csv(p, mode="a", header=not p.exists(), index=False, encoding="utf-8-sig", float_format="%.3f")
-    return L
+    return L, pub
+
+
+def cerrar_trimestre(V, reg, t, objetivo):
+    """Crecimiento trimestral parejo (desde el último trimestre pedido hasta el IV del año siguiente) que hace que el
+    promedio s.e. del año siguiente crezca 'objetivo' % contra el del año en curso (31-dic-2026)."""
+    from scipy.optimize import brentq
+    vers = V[V["version"] <= t]
+    uv = vers[vers["version"] == vers["version"].max()].set_index("Q")["pib"].dropna()
+    q, ult = uv.index.max(), uv.iloc[-1]
+    base = dict(uv)
+    fijos = {pd.Period(x["trimestre"], "Q"): x["I_pib"] for x in reg[:-1]}
+    q_ult = pd.Period(reg[-1]["trimestre"], "Q")
+    while q < q_ult - 1:
+        q += 1
+        if pd.isna(fijos.get(q, np.nan)):
+            return np.nan
+        ult *= 1 + fijos[q] / 100
+        base[q] = ult
+    y = t.year
+    def anual(g):
+        niv, u = dict(base), ult
+        for qq_ in pd.period_range(q_ult, pd.Period(f"{y + 1}Q4", "Q"), freq="Q"):
+            u *= 1 + g / 100
+            niv[qq_] = u
+        a = [niv.get(pd.Period(f"{y + 1}Q{i}", "Q")) for i in range(1, 5)]
+        b = [niv.get(pd.Period(f"{y}Q{i}", "Q")) for i in range(1, 5)]
+        return (np.mean(a) / np.mean(b) - 1) * 100 - objetivo if None not in a + b else np.nan
+    try:
+        return brentq(anual, -10, 10)
+    except Exception:
+        return np.nan
 
 
 def main():
@@ -289,15 +373,25 @@ def main():
         hoy.append(f"   {str(Q):8} {rem_ant:12.2f} {f['nc_ult']:9.2f} {a:8.2f} {i_:8.2f}   (meses de EMAE conocidos: {f['meses_conocidos']})")
         reg.append({"fecha_corrida": CORRIDA, "relevamiento": str(t), "trimestre": str(Q),
                     "emae_solo": f["emae_nc"], "A_pib": a, "I_pib": i_, "rem_anterior": rem_ant})
-    if reg:
-        p = C / "registro_pib.csv"
-        pd.DataFrame(reg).to_csv(p, mode="a", header=not p.exists(), index=False, encoding="utf-8-sig", float_format="%.3f")
     L += [f"PRONÓSTICO DE HOY (último PIB publicado: {pub}, {V[V['version'] <= t].dropna(subset=['g']).sort_values(['version', 'Q']).iloc[-1]['g']:+.2f}%; "
           f"EMAE hasta {desest.index.max()}):", f"   {'trimestre':8} {'REM anterior':>12} {'EMAE últ.':>9} {'A-PIB':>8} {'I-PIB':>8}"] + hoy
     if not (R["origen"] == t).any():   # el relevamiento en curso todavía no está en R (30-oct-2026: el anual de hoy no los usaba)
         R = pd.concat([R, pd.DataFrame([{"origen": t, "Q": pd.Period(x["trimestre"], "Q"), "I_pib": x["I_pib"]} for x in reg])],
                       ignore_index=True)
-    L += [""] + pib_anual(V, R, r, real, t, desest)
+    L_an, pub_an = pib_anual(V, R, r, real, t, desest, E["original"])
+    L += [""] + L_an
+    # 31-dic-2026 (Marcos: "hagamos lo que recomendás"): el ÚLTIMO trimestre pedido, si cae en el año siguiente, se fija
+    # para que la suma de los trimestres cierre con el año siguiente publicado (que incluye el REM anterior): crecimiento
+    # parejo desde ese trimestre hasta el IV del año. Los trimestres anteriores quedan como los da el modelo.
+    if reg and (t.year + 1) in pub_an and pd.Period(reg[-1]["trimestre"], "Q").year == t.year + 1:
+        g_c = cerrar_trimestre(V, reg, t, pub_an[t.year + 1])
+        if not np.isnan(g_c):
+            L.append(f"   {reg[-1]['trimestre']} publicado {g_c:.2f}% (modelo {reg[-1]['I_pib']:.2f}%) para que los trimestres "
+                     f"cierren con el PIB {t.year + 1} de {pub_an[t.year + 1]:.2f}%")
+            reg[-1]["I_pib"] = g_c
+    if reg:
+        p = C / "registro_pib.csv"
+        pd.DataFrame(reg).to_csv(p, mode="a", header=not p.exists(), index=False, encoding="utf-8-sig", float_format="%.3f")
     # ALERTA R02 (17-nov-2026): trimestre de hoy sin I-PIB (no se rellena, pero se avisa; ver ALERTA R01 en replicar_rem.py)
     vacios = [x["trimestre"] for x in reg if pd.isna(x["I_pib"])]
     if vacios:

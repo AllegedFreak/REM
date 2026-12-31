@@ -166,8 +166,8 @@ def pronosticos():
         filas = [{"periodo": str(int(x["anio"])), "nuestro": x["I"], "rem": x["rem_anterior"]} for _, x in pa.iterrows()]
         tarjetas.append({"clave": "pib_anual", "titulo": "PIB anual (pregunta del REM)", "unidad": "% del promedio anual contra el año anterior",
                          "filas": filas,
-                         "nota": "El REM pide el PIB de este año y de los dos siguientes. Más allá del año en curso, nuestra "
-                                 "respuesta es un supuesto de crecimiento, no un pronóstico detallado.",
+                         "nota": "El REM pide el PIB de este año y de los dos siguientes. Los años siguientes tienen más "
+                                 "incertidumbre que el año en curso (método en la metodología).",   # 31-dic-2026: cambió el método
                          "corrida": f_pa, "relevamiento": pa["relevamiento"].iloc[0]})
     # tasa
     s, f_s = ultimo_registro("tasa")
